@@ -16,18 +16,23 @@ function supabaseConfigured(): boolean {
 }
 
 /**
- * Akun demo hanya hidup di development, atau di production bila DEMO_MODE=true
- * dan sandi diisi lewat environment. Sandi bawaan tidak dipakai di production.
- * Jika Supabase dikonfigurasi, akun demo dimatikan kecuali DEMO_MODE=true.
+ * Pada deployment tanpa Supabase, demo publik hanya menyediakan peran analis.
+ * Set PUBLIC_DEMO_MODE=false untuk menonaktifkannya, atau DEMO_MODE=true untuk
+ * memakai kredensial demo dari environment.
  */
+export function publicDemoMode(): boolean {
+  return process.env.NODE_ENV === "production" && !supabaseConfigured() && process.env.PUBLIC_DEMO_MODE !== "false";
+}
+
 export function demoAccounts(): DemoAccount[] {
   const production = process.env.NODE_ENV === "production";
   const explicitDemo = process.env.DEMO_MODE === "true";
-  if (production && !explicitDemo) return [];
+  const publicDemo = publicDemoMode();
+  if (production && !explicitDemo && !publicDemo) return [];
   if (supabaseConfigured() && !explicitDemo) return [];
 
-  const analystEmail = process.env.DEMO_ANALYST_EMAIL?.trim() || (production ? "" : "analis@kartika.local");
-  const analystPassword = process.env.DEMO_ANALYST_PASSWORD || (production ? "" : "demo-analis");
+  const analystEmail = process.env.DEMO_ANALYST_EMAIL?.trim() || (publicDemo ? "demo@kartika-sentinel.app" : production ? "" : "analis@kartika.local");
+  const analystPassword = process.env.DEMO_ANALYST_PASSWORD || (publicDemo ? "kartika-demo" : production ? "" : "demo-analis");
   const adminEmail = process.env.DEMO_ADMIN_EMAIL?.trim() || (production ? "" : "admin@kartika.local");
   const adminPassword = process.env.DEMO_ADMIN_PASSWORD || (production ? "" : "demo-admin");
 
@@ -51,7 +56,7 @@ export function matchDemoAccount(email: string, password: string): DemoAccount |
 }
 
 export function demoHints(): Array<{ email: string; password: string; role: Role }> {
-  if (process.env.NODE_ENV === "production") return [];
+  if (process.env.NODE_ENV === "production" && !publicDemoMode()) return [];
   return demoAccounts().map((account) => ({
     email: account.email,
     password: account.password,
