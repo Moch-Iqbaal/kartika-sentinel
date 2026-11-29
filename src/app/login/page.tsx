@@ -27,7 +27,10 @@ export default async function LoginPage() {
         <LoginForm />
         {hints.length > 0 ? (
           <div className="mt-4 border-t border-border pt-4 text-sm text-muted">
-            <p>Mode demo lokal. Sandi ini bukan rahasia produksi.</p>
+            <p>Mode demo. Data hanya untuk presentasi, bukan akun produksi.</p>
+            <a href="/api/auth/demo" className="mt-3 inline-flex font-medium text-gold underline underline-offset-4">
+              Buka dashboard demo →
+            </a>
             <ul className="mt-2 space-y-1 font-mono text-xs">
               {hints.map((hint) => (
                 <li key={hint.email}>
