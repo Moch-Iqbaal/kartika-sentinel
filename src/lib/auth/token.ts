@@ -13,7 +13,11 @@ const MAX_AGE_SECONDS = 60 * 60 * 12;
 export function sessionSecret(): string | null {
   const fromEnv = process.env.SESSION_SECRET?.trim();
   if (fromEnv && fromEnv.length >= 32) return fromEnv;
-  if (process.env.NODE_ENV === "production") return null;
+  if (process.env.NODE_ENV === "production") {
+    // Hanya untuk purwarupa publik tanpa Supabase; akun ini selalu berperan analis.
+    const publicDemo = !process.env.SUPABASE_URL && !process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.PUBLIC_DEMO_MODE !== "false";
+    return publicDemo ? "public-demo-session-kartika-sentinel-2026" : null;
+  }
   return "dev-only-session-secret-kartika-sentinel";
 }
 
