@@ -25,6 +25,16 @@ export type ModelProbe =
   | { state: "ringan"; reason: string };
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const REMOTE_COOLDOWN_MS = 30_000;
+let remoteUnavailableUntil = 0;
+
+function pauseRemoteEndpoint(): void {
+  remoteUnavailableUntil = Date.now() + REMOTE_COOLDOWN_MS;
+}
+
+function remoteEndpointCoolingDown(): boolean {
+  return Date.now() < remoteUnavailableUntil;
+}
 
 /** Kosong = mode ringan. Web tidak menebak localhost. */
 export function indoBertConfigured(): boolean {
@@ -53,7 +63,8 @@ export function resolveModelEndpoint(): { url: URL; remote: boolean } | null {
 function timeoutMs(remote: boolean): number {
   const fromEnv = Number(process.env.MODEL_TIMEOUT_MS);
   if (Number.isFinite(fromEnv) && fromEnv >= 3000 && fromEnv <= 120000) return fromEnv;
-  return remote ? 60000 : 8000;
+  // Web demo tetap responsif bila tunnel on-premise sedang mati atau cold start.
+  return remote ? 8000 : 8000;
 }
 
 type ActiveTarget = { url: URL; token: string; remote: boolean; stale: boolean };
@@ -91,6 +102,12 @@ export async function probeLocalIndoBert(text: string): Promise<ModelProbe> {
   if (target.stale) {
     return { state: "mati", reason: "Heartbeat IndoBERT kedaluwarsa. Mac mungkin mati atau tunnel putus." };
   }
+  if (target.remote && remoteEndpointCoolingDown()) {
+    return {
+      state: "bangun",
+      reason: "Layanan IndoBERT sementara tidak merespons. Mode cadangan dipakai tanpa menunggu tunnel.",
+    };
+  }
   const headers: Record<string, string> = { "content-type": "application/json" };
   const token = target.token;
   if (token) headers["x-kartika-model-token"] = token;
@@ -105,6 +122,7 @@ export async function probeLocalIndoBert(text: string): Promise<ModelProbe> {
       return { state: "mati", reason: "Token layanan model ditolak." };
     }
     if (!response.ok) {
+      if (target.remote && response.status >= 500) pauseRemoteEndpoint();
       return {
         state: target.remote ? "bangun" : "mati",
         reason: `Layanan model menjawab HTTP ${response.status}.`,
@@ -119,6 +137,7 @@ export async function probeLocalIndoBert(text: string): Promise<ModelProbe> {
       error?: string;
     };
     if (payload.available && typeof payload.hoaxProbability === "number") {
+      remoteUnavailableUntil = 0;
       const model = payload.model || "umn-cyber/indobert-hoax";
       return {
         state: "siap",
@@ -135,6 +154,7 @@ export async function probeLocalIndoBert(text: string): Promise<ModelProbe> {
       reason: payload.error || "Model belum selesai dimuat.",
     };
   } catch {
+    if (target.remote) pauseRemoteEndpoint();
     return {
       state: target.remote ? "bangun" : "mati",
       reason: target.remote
@@ -153,14 +173,23 @@ export async function localIndoBertHealth(): Promise<ModelAvailability> {
   const target = await activeTarget();
   if (!target) return "ringan";
   if (target.stale) return "offline";
+  if (target.remote && remoteEndpointCoolingDown()) return "offline";
   try {
     const health = new URL("/health", target.url);
-    const response = await fetch(health, { signal: AbortSignal.timeout(target.remote ? 4000 : 800) });
-    if (!response.ok) return "offline";
+    const response = await fetch(health, { signal: AbortSignal.timeout(target.remote ? 1200 : 800) });
+    if (!response.ok) {
+      if (target.remote) pauseRemoteEndpoint();
+      return "offline";
+    }
     const payload = (await response.json()) as { ready?: boolean };
-    if (payload.ready) return "siap";
+    if (payload.ready) {
+      remoteUnavailableUntil = 0;
+      return "siap";
+    }
+    if (target.remote) pauseRemoteEndpoint();
     return "bangun";
   } catch {
+    if (target.remote) pauseRemoteEndpoint();
     return "offline";
   }
 }
